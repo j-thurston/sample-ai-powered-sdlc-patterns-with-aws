@@ -1,0 +1,178 @@
+{
+  "version": "1.0",
+  "blocks": [
+    {
+      "name": "KVStore",
+      "package": "@aws-blocks/bb-kv-store",
+      "category": "data",
+      "description": "Simple key-value store (get/put/delete/scan)",
+      "awsService": "DynamoDB",
+      "localMock": "JSON file on filesystem",
+      "whenToUse": ["Key-value lookups", "Session storage", "Cache", "Simple data"],
+      "whenNotToUse": ["Complex queries", "Relational data"],
+      "keywords": ["key-value", "cache", "session", "store", "lookup", "dynamodb"],
+      "composesWell": ["AuthBasic", "Database"],
+      "api": {
+        "get": {"signature": "get(key: string): Promise<T | null>", "description": "Get item by key"},
+        "put": {"signature": "put(key: string, value: T, options?: PutOptions): Promise<void>", "description": "Store item"},
+        "delete": {"signature": "delete(key: string): Promise<void>", "description": "Delete item"},
+        "scan": {"signature": "scan(options?: ScanOptions): Promise<T[]>", "description": "Scan all items"}
+      },
+      "config": {"ttl": "optional number, auto-expire items in seconds", "consistentRead": "boolean, default false"},
+      "examples": ["const store = new KVStore(scope, 'sessions', { ttl: 3600 });\nawait store.put('user-123', { name: 'Alice' });\nconst user = await store.get('user-123');"]
+    },
+    {
+      "name": "Database",
+      "package": "@aws-blocks/bb-database",
+      "category": "data",
+      "description": "Relational database with typed schema and migrations",
+      "awsService": "Aurora PostgreSQL",
+      "localMock": "Local PostgreSQL via Docker",
+      "whenToUse": ["Relational data", "Complex queries", "Transactions", "Structured data"],
+      "whenNotToUse": ["Simple key-value", "Document storage"],
+      "keywords": ["database", "sql", "postgres", "relational", "schema", "query", "table"],
+      "composesWell": ["AuthBasic", "KVStore"],
+      "api": {
+        "query": {"signature": "query<T>(sql: string, params?: any[]): Promise<T[]>", "description": "Execute SQL query"},
+        "execute": {"signature": "execute(sql: string, params?: any[]): Promise<void>", "description": "Execute SQL statement"},
+        "transaction": {"signature": "transaction<T>(fn: (tx: Transaction) => Promise<T>): Promise<T>", "description": "Run in transaction"}
+      },
+      "config": {"schema": "path to schema file", "migrations": "path to migrations directory"},
+      "examples": ["const db = new Database(scope, 'main');\nconst users = await db.query('SELECT * FROM users WHERE active = $1', [true]);"]
+    },
+    {
+      "name": "AuthBasic",
+      "package": "@aws-blocks/bb-auth-basic",
+      "category": "auth",
+      "description": "Username/password authentication with JWT tokens",
+      "awsService": "Cognito",
+      "localMock": "In-memory user store",
+      "whenToUse": ["User authentication", "Login/signup", "Token management"],
+      "whenNotToUse": ["OAuth/social login only", "Machine-to-machine auth"],
+      "keywords": ["auth", "authentication", "login", "signup", "user", "password", "jwt", "token"],
+      "composesWell": ["KVStore", "Database"],
+      "api": {
+        "signUp": {"signature": "signUp(username: string, password: string): Promise<User>", "description": "Register new user"},
+        "signIn": {"signature": "signIn(username: string, password: string): Promise<Token>", "description": "Authenticate user"},
+        "verify": {"signature": "verify(token: string): Promise<User>", "description": "Verify JWT token"},
+        "signOut": {"signature": "signOut(token: string): Promise<void>", "description": "Invalidate token"}
+      },
+      "config": {"tokenExpiry": "number, seconds until token expires", "passwordPolicy": "object with min length, require uppercase, etc."},
+      "examples": ["const auth = new AuthBasic(scope, 'auth');\nconst token = await auth.signIn('alice', 'password123');\nconst user = await auth.verify(token.accessToken);"]
+    },
+    {
+      "name": "FileStorage",
+      "package": "@aws-blocks/bb-file-storage",
+      "category": "data",
+      "description": "File upload, download, and management",
+      "awsService": "S3",
+      "localMock": "Local filesystem directory",
+      "whenToUse": ["File uploads", "Image storage", "Document management", "Static assets"],
+      "whenNotToUse": ["Structured data", "Small key-value pairs"],
+      "keywords": ["file", "upload", "download", "storage", "s3", "blob", "image", "document"],
+      "composesWell": ["AuthBasic"],
+      "api": {
+        "upload": {"signature": "upload(key: string, data: Buffer | Stream, options?: UploadOptions): Promise<void>", "description": "Upload file"},
+        "download": {"signature": "download(key: string): Promise<Buffer>", "description": "Download file"},
+        "getUrl": {"signature": "getUrl(key: string, expiresIn?: number): Promise<string>", "description": "Get signed URL"},
+        "delete": {"signature": "delete(key: string): Promise<void>", "description": "Delete file"}
+      },
+      "config": {"maxSize": "number, max file size in bytes", "allowedTypes": "array of MIME types"},
+      "examples": ["const files = new FileStorage(scope, 'uploads');\nawait files.upload('avatar.png', imageBuffer);\nconst url = await files.getUrl('avatar.png', 3600);"]
+    },
+    {
+      "name": "AsyncJob",
+      "package": "@aws-blocks/bb-async-job",
+      "category": "compute",
+      "description": "Background job processing with retries and scheduling",
+      "awsService": "SQS + Lambda",
+      "localMock": "In-memory queue with immediate processing",
+      "whenToUse": ["Background tasks", "Email sending", "Data processing", "Scheduled work"],
+      "whenNotToUse": ["Synchronous operations", "Real-time responses"],
+      "keywords": ["job", "queue", "background", "async", "worker", "task", "schedule", "sqs"],
+      "composesWell": ["KVStore", "Database"],
+      "api": {
+        "enqueue": {"signature": "enqueue(payload: T, options?: JobOptions): Promise<string>", "description": "Add job to queue"},
+        "process": {"signature": "process(handler: (payload: T) => Promise<void>): void", "description": "Register job handler"},
+        "schedule": {"signature": "schedule(cron: string, payload: T): Promise<string>", "description": "Schedule recurring job"}
+      },
+      "config": {"maxRetries": "number, default 3", "visibilityTimeout": "number, seconds"},
+      "examples": ["const jobs = new AsyncJob(scope, 'emails');\njobs.process(async (payload) => { await sendEmail(payload); });\nawait jobs.enqueue({ to: 'user@example.com', subject: 'Welcome' });"]
+    },
+    {
+      "name": "Realtime",
+      "package": "@aws-blocks/bb-realtime",
+      "category": "communication",
+      "description": "WebSocket-based real-time messaging and subscriptions",
+      "awsService": "API Gateway WebSocket + IoT Core",
+      "localMock": "Local WebSocket server",
+      "whenToUse": ["Live updates", "Chat", "Notifications", "Collaborative editing"],
+      "whenNotToUse": ["Request-response APIs", "Batch processing"],
+      "keywords": ["websocket", "realtime", "real-time", "live", "push", "notification", "chat", "subscribe"],
+      "composesWell": ["AuthBasic", "KVStore"],
+      "api": {
+        "publish": {"signature": "publish(channel: string, message: T): Promise<void>", "description": "Publish to channel"},
+        "subscribe": {"signature": "subscribe(channel: string, handler: (msg: T) => void): void", "description": "Subscribe to channel"},
+        "broadcast": {"signature": "broadcast(message: T): Promise<void>", "description": "Broadcast to all connected"}
+      },
+      "config": {"channels": "array of channel patterns"},
+      "examples": ["const rt = new Realtime(scope, 'notifications');\nawait rt.publish('user-123', { type: 'new_message', body: 'Hello!' });"]
+    },
+    {
+      "name": "Agent",
+      "package": "@aws-blocks/bb-agent",
+      "category": "ai",
+      "description": "AI agent with tool use, RAG, and conversation management",
+      "awsService": "Bedrock",
+      "localMock": "Mock LLM responses",
+      "whenToUse": ["AI assistants", "Chatbots", "RAG", "Tool-augmented AI"],
+      "whenNotToUse": ["Simple text generation", "Deterministic logic"],
+      "keywords": ["ai", "agent", "llm", "bedrock", "chat", "rag", "assistant", "tool"],
+      "composesWell": ["KVStore", "Database", "FileStorage"],
+      "api": {
+        "chat": {"signature": "chat(messages: Message[], options?: ChatOptions): Promise<Response>", "description": "Send messages to agent"},
+        "addTool": {"signature": "addTool(name: string, handler: Function, schema: object): void", "description": "Register tool"},
+        "addKnowledge": {"signature": "addKnowledge(source: string): Promise<void>", "description": "Add RAG knowledge source"}
+      },
+      "config": {"model": "string, Bedrock model ID", "systemPrompt": "string", "temperature": "number 0-1"},
+      "examples": ["const agent = new Agent(scope, 'assistant', { model: 'anthropic.claude-3-5-sonnet' });\nconst response = await agent.chat([{ role: 'user', content: 'Hello' }]);"]
+    },
+    {
+      "name": "CronJob",
+      "package": "@aws-blocks/bb-cron-job",
+      "category": "compute",
+      "description": "Scheduled task execution on cron expressions",
+      "awsService": "EventBridge Scheduler + Lambda",
+      "localMock": "setTimeout-based scheduler",
+      "whenToUse": ["Scheduled tasks", "Periodic cleanup", "Report generation"],
+      "whenNotToUse": ["Event-driven processing", "One-off tasks"],
+      "keywords": ["cron", "schedule", "periodic", "timer", "recurring"],
+      "composesWell": ["Database", "AsyncJob"],
+      "api": {
+        "register": {"signature": "register(cron: string, handler: () => Promise<void>): void", "description": "Register scheduled handler"}
+      },
+      "config": {"timezone": "IANA timezone string"},
+      "examples": ["const cron = new CronJob(scope, 'cleanup');\ncron.register('0 2 * * *', async () => { await cleanupOldRecords(); });"]
+    },
+    {
+      "name": "HttpApi",
+      "package": "@aws-blocks/bb-http-api",
+      "category": "compute",
+      "description": "HTTP API with routing, middleware, and request validation",
+      "awsService": "API Gateway HTTP + Lambda",
+      "localMock": "Express-like local server",
+      "whenToUse": ["REST APIs", "Webhooks", "Public endpoints"],
+      "whenNotToUse": ["Internal service calls only", "WebSocket"],
+      "keywords": ["api", "http", "rest", "endpoint", "route", "server", "request"],
+      "composesWell": ["AuthBasic", "Database", "KVStore"],
+      "api": {
+        "get": {"signature": "get(path: string, handler: Handler): void", "description": "Register GET route"},
+        "post": {"signature": "post(path: string, handler: Handler): void", "description": "Register POST route"},
+        "put": {"signature": "put(path: string, handler: Handler): void", "description": "Register PUT route"},
+        "delete": {"signature": "delete(path: string, handler: Handler): void", "description": "Register DELETE route"}
+      },
+      "config": {"cors": "object with origin, methods", "rateLimit": "number, requests per second"},
+      "examples": ["const api = new HttpApi(scope, 'api');\napi.get('/users/:id', async (req) => {\n  return { id: req.params.id, name: 'Alice' };\n});"]
+    }
+  ]
+}

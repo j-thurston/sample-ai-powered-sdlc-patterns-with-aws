@@ -1,209 +1,130 @@
-# AI-DLC MCP Server
+# AI-DLC MCP Server v2
 
-## Introduction
+A **standalone-first, zero-config lifecycle manager** for AI-driven development. One MCP connection gives you a complete structured development lifecycle with adaptive phases, enforced approval gates, and AWS Blocks integration.
 
-This pattern provides a **Model Context Protocol (MCP) server** that implements the [AI-Driven Development Life Cycle (AI-DLC)](https://aws.amazon.com/blogs/devops/ai-driven-development-life-cycle/) methodology as structured tool calls. Instead of relying on AI agents to interpret markdown rules, the server enforces the workflow programmatically — with validated inputs, phase gate transitions, persistent state tracking, and centralized prompt customization.
+## What's New in v2
 
-This is a **complementary approach** to the rules-based [awslabs/aidlc-workflows](https://github.com/awslabs/aidlc-workflows). Both can be used independently or together:
+| Feature | v1 | v2 |
+|---------|----|----|
+| Phases | 6 (fixed) | 8 (adaptive) |
+| Approval gates | Cosmetic | State-enforced |
+| Scope selection | Manual | Auto-detected |
+| Tools | 7 | 20 |
+| Architecture | Monolithic (38K) | Modular (252 lines entry) |
+| Rollback | None | Full rollback by ID |
+| AWS Blocks | None | Discovery, recommend, scaffold |
+| Transport | stdio only | stdio + HTTP/SSE |
+| Workflows 2.0 | N/A | Graceful deferral |
 
-| | Rules-based (aidlc-workflows) | Server-based (this pattern) |
-|---|---|---|
-| **How it works** | Agent reads markdown context files | Agent calls MCP tools with typed parameters |
-| **Phase enforcement** | Agent interprets rules | Server validates transitions programmatically |
-| **Cross-session state** | Agent re-reads rules each session | `current_phase.json` persists across sessions |
-| **Prompt customization** | Edit scattered markdown files | Single `prompts.py` module |
-| **Dependencies** | None (copy files) | Python 3.10+, `mcp` package |
+## Quick Start
 
-### Key Features
-
-- **Full & Abbreviated Flows**: Full cycle for complex features (all phases from inception through deployment); abbreviated for bug fixes and minor enhancements (streamlined phases, no unit decomposition or domain modeling). Both Greenfield and Brownfield default to the full flow — abbreviated (lite) is only used when explicitly requested via `flowType: "abbreviated"`
-- **Intelligent Project Detection**: Auto-detects Greenfield vs Brownfield projects
-- **Human-in-the-Loop Approval**: Agents request approval before executing plans
-- **Security Hardened**: Path traversal prevention, input sanitization, error sanitization, symlink rejection
-- **Resume Support**: Pick up where you left off across chat sessions
-
-## Solution Architecture
-
-```
-┌─────────────────┐
-│   MCP Client    │  (Kiro CLI, Q CLI, Claude Desktop, Cursor, Cline)
-│  (AI Assistant) │
-└────────┬────────┘
-         │ MCP Protocol (stdio)
-         ▼
-┌─────────────────┐     ┌──────────────────┐
-│  AI-DLC MCP     │────▶│  prompts.py      │
-│  Server         │     │  (customizable)  │
-│  (server.py)    │     └──────────────────┘
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│  .aidlc/        │  Project state, plans, artifacts, backups
-│  (persistent)   │
-└─────────────────┘
+```bash
+pip install aidlc-mcp
 ```
 
-### How It Works
+Add to your MCP client config:
 
-1. **Start**: Agent calls `aidlc_start_project` — detects project type, creates `.aidlc/` structure, selects flow
-2. **Guide**: Agent calls `aidlc_get_phase_prompt` — gets phase-specific instructions with sanitized use case
-3. **Plan**: Agent creates plan with checkboxes, asks clarifying questions, requests human approval
-4. **Execute**: Agent follows approved plan step-by-step, updates plan via `aidlc_update_project_plan`
-5. **Progress**: Agent calls `aidlc_set_phase_status` to advance — server validates the transition
-6. **Integrate**: Agent calls `aidlc_integrate_code` to move generated code into the project (with backup + logging)
+```json
+{
+  "mcpServers": {
+    "aidlc": {
+      "command": "aidlc-mcp",
+      "args": []
+    }
+  }
+}
+```
 
-### MCP Tools
+Then tell your AI agent:
 
+> "I want to build a task management API"
+
+The server auto-detects your project, selects the right scope, and guides you through the lifecycle.
+
+## Tools (20)
+
+### Lifecycle
 | Tool | Description |
 |------|-------------|
-| `aidlc_start_project` | Initialize AI-DLC project, detect Greenfield/Brownfield, select flow |
-| `aidlc_get_phase_prompt` | Get phase-specific prompt with use case interpolation |
-| `aidlc_get_next_phase` | Get the next recommended phase based on current project state |
-| `aidlc_set_phase_status` | Advance phase with validated transitions |
-| `aidlc_update_project_plan` | Update plan with clarifying question answers |
-| `aidlc_request_phase_approval` | Request mandatory human approval before executing a plan |
-| `aidlc_integrate_code` | Copy generated code into project with dest validation, backup, logging |
+| `aidlc_init` | Initialize project, detect type/languages/scope |
+| `aidlc_next` | Get current status and next action |
+| `aidlc_set_phase_status` | Advance phase (with transition validation) |
+| `aidlc_update_project_plan` | Update plan files |
 
-## Repository Structure
+### Approval Gates
+| Tool | Description |
+|------|-------------|
+| `aidlc_request_approval` | Request human approval (blocks transitions) |
+| `aidlc_resolve_approval` | Approve/reject/approve-with-notes |
 
-```
-all-phases-aidlc-mcp/
-├── README.md                    # This file
-├── pyproject.toml               # Python package configuration
-├── PROMPTS_CUSTOMIZATION.md     # Guide to customizing phase prompts
-├── src/
-│   └── aidlc_mcp/
-│       ├── __init__.py
-│       ├── server.py            # MCP server with security controls
-│       └── prompts.py           # Phase-specific prompt templates
-└── tests/
-    ├── test_flows.py            # Flow and phase transition tests
-    └── test_security.py         # Security control tests
-```
+### Instructions
+| Tool | Description |
+|------|-------------|
+| `aidlc_phase_instructions` | Context-adaptive phase instructions |
 
-## Prerequisites
+### Artifacts & Decisions
+| Tool | Description |
+|------|-------------|
+| `aidlc_write_artifact` | Write versioned phase artifacts |
+| `aidlc_read_artifact` | Read artifact with metadata |
+| `aidlc_list_artifacts` | List artifacts (filter by phase/type) |
+| `aidlc_record_decision` | Record architectural decisions (ADRs) |
 
-- **Python** 3.10 or higher
-- **pip** (Python package manager)
-- **MCP-compatible client**: Kiro CLI, Amazon Q CLI, Claude Desktop, Cursor, Cline, or any MCP client
+### Verification & Integration
+| Tool | Description |
+|------|-------------|
+| `aidlc_verify` | Structural checks (no LLM) |
+| `aidlc_diff_summary` | Summarize staged changes |
+| `aidlc_integrate_code` | Move staged code into project (dry-run, rollback) |
+| `aidlc_rollback` | Undo an integration |
 
-## Deployment Instructions
+### AWS Blocks
+| Tool | Description |
+|------|-------------|
+| `blocks_discover` | Browse available Blocks |
+| `blocks_recommend` | Get Block recommendations for requirements |
+| `blocks_scaffold` | Generate Block initialization code |
+| `blocks_spec` | Get full Block API reference |
+| `blocks_dev_status` | Check local dev environment |
 
-### Step 1: Install the MCP Server
+## Adaptive Scope
 
-```bash
-cd all-phases/all-phases-aidlc-mcp
-pip install -e .
-```
+No manual configuration. The server detects scope from your intent:
 
-### Step 2: Configure Your MCP Client
+| Scope | Phases | Approval Gates |
+|-------|--------|----------------|
+| **fix** | analyze → build → verify → integrate | 1 |
+| **small** | + plan | 2 |
+| **standard** | + design | 3 |
+| **full** | + deploy + validate | 4 |
 
-Add to your MCP client configuration:
+## Customizing Prompts
 
-**Kiro CLI** (`~/.kiro/settings/mcp.json`):
-```json
-{
-  "mcpServers": {
-    "aidlc": {
-      "command": "python",
-      "args": ["-m", "aidlc_mcp.server"]
-    }
-  }
-}
-```
+All phase instructions live in **one file**: `src/aidlc_mcp/prompts/phases.py`
 
-**Claude Desktop** (`claude_desktop_config.json`):
-```json
-{
-  "mcpServers": {
-    "aidlc": {
-      "command": "python",
-      "args": ["-m", "aidlc_mcp.server"]
-    }
-  }
-}
-```
+Edit `PHASE_TEMPLATES` to customize how the AI agent is instructed at each phase. This is the key advantage over Workflows 2.0 — one dict, deterministic output.
 
-**Cursor** (`.cursor/mcp.json`):
-```json
-{
-  "mcpServers": {
-    "aidlc": {
-      "command": "python",
-      "args": ["-m", "aidlc_mcp.server"]
-    }
-  }
-}
-```
-
-### Step 3: Start Using AI-DLC
-
-Tell your AI agent what you want to build:
-
-> "I want to start an AI-DLC project to build a task management API"
-
-The agent will automatically call the MCP tools to initialize the project, guide you through phases, and request approvals at each gate.
-
-## Prompt Customization
-
-All phase prompts are centralized in a single `prompts.py` module, making it easy to customize the AI-DLC workflow for your organization's standards, frameworks, or domain-specific requirements. See [PROMPTS_CUSTOMIZATION.md](PROMPTS_CUSTOMIZATION.md) for the full guide.
-
-Key customization options:
-- Modify phase-specific instructions (e.g., require specific design patterns or testing frameworks)
-- Add organization-specific context to every phase prompt
-- Inject project-specific guidance via the `useCase` parameter
-- Add custom phases to the sequence
-
-This is a key differentiator from the rules-based approach — instead of editing scattered markdown files and hoping the agent interprets your changes consistently, you modify a single Python module and every tool call reflects the change deterministically.
-
-## Test
-
-### Verify Installation
+## HTTP/SSE Transport
 
 ```bash
-# Server should start and wait for MCP messages on stdin
-python -m aidlc_mcp.server
-# Press Ctrl+C to exit
+aidlc-mcp --transport http --port 8080
 ```
 
-### Verify with MCP Client
+Requires: `pip install aidlc-mcp[http]`
 
-1. Start your MCP client
-2. Ask: "What AI-DLC tools do you have?" (should list 7 tools)
-3. Create a new directory and say: "Start an AI-DLC project to build a hello world app"
-4. Verify the agent creates `.aidlc/` and begins the inception phase
+## Workflows 2.0 Compatibility
 
-## Clean Up
+When Workflows 2.0 harness directories are detected (`.kiro/hooks/`, `.claude/`, `.codex/`), the server automatically enters **deferral mode** — it stops driving sequencing and becomes a utility toolbelt for artifacts, blocks, and integration.
+
+## Development
 
 ```bash
-# Uninstall the package
-pip uninstall aidlc-mcp
-
-# Remove MCP configuration entry from your client config file
-
-# Remove AI-DLC artifacts from a project
-rm -rf .aidlc/
+git clone https://github.com/j-thurston/aidlc-mcp.git
+cd aidlc-mcp
+pip install -e ".[dev]"
+pytest
 ```
-
-## Security
-
-This server includes security hardening:
-
-- **Path traversal prevention**: Rejects `..` in all path parameters
-- **Input sanitization**: Type checking, enum validation, required field enforcement
-- **Use case sanitization**: 1000 character limit, control character stripping
-- **Error sanitization**: Generic errors to client, details to stderr
-- **Symlink rejection**: `integrate_code` rejects symlink destinations
-- **Resource limits**: 10K file cap on filesystem scanning
-- **Pinned dependency**: `mcp~=1.16.0`
-
-See [CONTRIBUTING](../../CONTRIBUTING.md) for more information.
 
 ## License
 
-This library is licensed under the MIT-0 License. See the [LICENSE](../../LICENSE) file.
-
-## Disclaimer
-
-The solution architecture sample code is provided without any guarantees, and you're not recommended to use it for production-grade workloads. The intention is to provide content to build and learn. Be sure of reading the licensing terms.
+MIT

@@ -4,19 +4,24 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aidlc-mcp"
-version = "1.0.0"
-description = "AI-Driven Development Life Cycle MCP Server"
+version = "2.0.0"
+description = "AI-Driven Development Life Cycle MCP Server — standalone lifecycle manager with adaptive phases, enforced gates, and AWS Blocks integration"
 readme = "README.md"
 requires-python = ">=3.10"
-license = {text = "MIT-0"}
-keywords = ["mcp", "ai-dlc", "model-context-protocol", "ai-development"]
+license = {text = "MIT"}
+authors = [
+    {name = "Jordan Thurston"}
+]
+keywords = ["mcp", "ai-dlc", "model-context-protocol", "ai-development", "lifecycle"]
 classifiers = [
-    "Development Status :: 5 - Production/Stable",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Software Development :: Code Generators",
     "Topic :: Software Development :: Libraries :: Application Frameworks",
 ]
@@ -24,12 +29,23 @@ dependencies = [
     "mcp~=1.16.0",
 ]
 
+[project.optional-dependencies]
+http = ["starlette", "uvicorn"]
+dev = ["pytest>=8.0"]
+
 [project.urls]
-Homepage = "https://github.com/aws-samples/sample-ai-powered-sdlc-patterns-with-aws"
-Repository = "https://github.com/aws-samples/sample-ai-powered-sdlc-patterns-with-aws"
+Homepage = "https://github.com/j-thurston/aidlc-mcp"
+Repository = "https://github.com/j-thurston/aidlc-mcp"
+Issues = "https://github.com/j-thurston/aidlc-mcp/issues"
 
 [project.scripts]
 aidlc-mcp = "aidlc_mcp.server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/aidlc_mcp"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/aidlc_mcp/data" = "aidlc_mcp/data"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
